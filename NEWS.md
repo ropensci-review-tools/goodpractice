@@ -2,7 +2,7 @@
 
 ## Minor changes
 
-- New `semver` check group with a `semver_bump` check: compares the exported API (exports and function signatures) with the latest git tag and flags a DESCRIPTION version bump that is smaller than semantic versioning requires. Development versions get an informational note instead of a failure.
+- New `semver` check group with a `semver_bump` check: compares the exported API (exports and function signatures) with the latest git tag and flags a DESCRIPTION version bump that is smaller than semantic versioning requires. Development versions get an informational note instead of a failure. Compare against another git reference (a branch or commit) with the `goodpractice.semver_ref` option or `GP_SEMVER_REF` environment variable.
 - Exclude `...` from Roxygen2 duplicate params check (#327; thanks to @TanguyBarthelemy)
 - Fix bug parsing fn names from treesitter (#329; thanks to @TanguyBarthelemy)
 - Exclude S3 methods from `tidyverse_export_order` (#331; thanks to @TanguyBarthelemy)

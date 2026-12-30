@@ -19,8 +19,8 @@ api <- function(version, exports, signatures = list()) {
 change_texts <- function(changes) vapply(changes, `[[`, "", "text")
 change_levels <- function(changes) vapply(changes, `[[`, "", "level")
 
-semver_state <- function(baseline, current, tag = "v1.0.0") {
-  list(semver = list(tag = tag, baseline = baseline, current = current))
+semver_state <- function(baseline, current, ref = "v1.0.0") {
+  list(semver = list(ref = ref, baseline = baseline, current = current))
 }
 
 write_semver_pkg <- function(path, version, code, exports) {
@@ -296,7 +296,7 @@ describe("semver_bump check", {
   it("does not evaluate code in the tag or change texts when printed", {
     current <- api("1.1.0", "f")
     baseline <- api("1.0.0", c("f", "{stop('g')}"))
-    state <- semver_state(baseline, current, tag = "v{stop('tag')}")
+    state <- semver_state(baseline, current, ref = "v{stop('tag')}")
     state$checks$semver_bump <- CHECKS$semver_bump$check(state)
     advice <- cli::format_inline(CHECKS$semver_bump$gp(state))
     expect_match(advice, "v{stop('tag')}", fixed = TRUE)
@@ -340,7 +340,7 @@ describe("semver prep", {
     path <- file.path(withr::local_tempdir(), "pkg")
     write_semver_pkg(path, "1.0.0", "f <- function(x) x", "f")
     withr::local_envvar(GIT_CEILING_DIRECTORIES = dirname(path))
-    expect_null(latest_git_tag(path))
+    expect_null(semver_baseline_ref(path))
     expect_identical(semver_snapshots(path), NA)
   })
 
@@ -362,7 +362,7 @@ describe("semver prep", {
       "drop namespace"
     )
     git_in(path, "tag", "v1.0.1")
-    expect_identical(latest_git_tag(path), "v1.0.1")
+    expect_identical(semver_baseline_ref(path), "v1.0.1")
     expect_identical(semver_snapshots(path), NA)
   })
 
@@ -371,7 +371,7 @@ describe("semver prep", {
       has_git = function() TRUE,
       git_lines = function(path, args) "--output=x"
     )
-    expect_null(latest_git_tag("."))
+    expect_null(semver_baseline_ref("."))
   })
 
   it("does not pass the tag name through the shell unquoted", {
@@ -381,7 +381,7 @@ describe("semver prep", {
     marker <- file.path(dirname(path), "injected")
     git_in(path, "commit", "-q", "--allow-empty", "-m", "next")
     git_in(path, "tag", "v2;touch${IFS}injected;#")
-    expect_identical(latest_git_tag(path), "v2;touch${IFS}injected;#")
+    expect_identical(semver_baseline_ref(path), "v2;touch${IFS}injected;#")
     snapshots <- semver_snapshots(path)
     expect_false(file.exists(marker))
     expect_identical(snapshots$baseline$signatures$f$params, c("x", "y"))
@@ -402,7 +402,7 @@ describe("semver prep", {
     path <- local_tagged_pkg()
     write_semver_pkg(path, "1.1.0", "f <- function(x) x", "f")
     snapshots <- semver_snapshots(path)
-    expect_identical(snapshots$tag, "v1.0.0")
+    expect_identical(snapshots$ref, "v1.0.0")
     expect_identical(snapshots$baseline$signatures$f$params, c("x", "y"))
     expect_identical(
       snapshots$baseline$signatures$f$has_default,
@@ -474,8 +474,53 @@ describe("semver prep", {
     git_in(path, "add", ".")
     git_in(path, "commit", "-q", "-m", "notes")
     git_in(path, "tag", "v1.0.1")
-    expect_identical(latest_git_tag(path), "v1.0.1")
+    expect_identical(semver_baseline_ref(path), "v1.0.1")
     expect_named(semver_snapshots(path)$baseline$signatures, "f")
+  })
+
+  it("compares against a configured git reference instead of the tag", {
+    path <- local_tagged_pkg()
+    write_semver_pkg(path, "2.0.0", "f <- function(x) x", "f")
+    git_in(path, "commit", "-q", "-am", "release 2.0.0")
+    write_semver_pkg(
+      path,
+      "2.0.0",
+      c("f <- function(x) x", "g <- function(x) x"),
+      c("f", "g")
+    )
+
+    expect_identical(semver_snapshots(path)$ref, "v1.0.0")
+    snapshots <- semver_snapshots(path, ref = "HEAD")
+    expect_identical(snapshots$ref, "HEAD")
+    expect_identical(snapshots$baseline$exports, "f")
+    expect_identical(format(snapshots$baseline$version), "2.0.0")
+  })
+
+  it("warns and returns NA for a git reference that does not exist", {
+    path <- local_tagged_pkg()
+    expect_warning(
+      expect_identical(semver_snapshots(path, ref = "no-such-ref"), NA),
+      "Can't find git reference"
+    )
+  })
+
+  it("uses the semver_ref option through gp()", {
+    path <- local_tagged_pkg()
+    write_semver_pkg(path, "2.0.0", "f <- function(x) x", "f")
+    git_in(path, "commit", "-q", "-am", "release 2.0.0")
+    write_semver_pkg(
+      path,
+      "2.0.0",
+      c("f <- function(x) x", "g <- function(x) x"),
+      c("f", "g")
+    )
+    passed <- function() {
+      res <- results(gp(path, checks = "semver_bump"))
+      res$passed[res$check == "semver_bump"]
+    }
+    expect_true(passed())
+    withr::local_options(goodpractice.semver_ref = "HEAD")
+    expect_false(passed())
   })
 
   it("flags a breaking change with too small a bump through gp()", {
@@ -483,5 +528,25 @@ describe("semver prep", {
     write_semver_pkg(path, "1.1.0", "f <- function(x) x", "f")
     res <- results(gp(path, checks = "semver_bump"))
     expect_false(res$passed[res$check == "semver_bump"])
+  })
+})
+
+describe("semver_ref()", {
+  it("is NULL when neither option nor environment variable is set", {
+    withr::local_options(goodpractice.semver_ref = NULL)
+    withr::local_envvar(GP_SEMVER_REF = "")
+    expect_null(semver_ref())
+  })
+
+  it("reads the environment variable", {
+    withr::local_options(goodpractice.semver_ref = NULL)
+    withr::local_envvar(GP_SEMVER_REF = "origin/main")
+    expect_identical(semver_ref(), "origin/main")
+  })
+
+  it("prefers the option over the environment variable", {
+    withr::local_options(goodpractice.semver_ref = "HEAD")
+    withr::local_envvar(GP_SEMVER_REF = "origin/main")
+    expect_identical(semver_ref(), "HEAD")
   })
 })

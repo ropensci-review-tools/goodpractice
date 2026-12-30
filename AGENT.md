@@ -187,6 +187,7 @@ Use cli throughout — never use `message()`, `warning()`, or `stop()`:
 |--------|--------|---------|---------|
 | `goodpractice.exclude_check_groups` | `GP_EXCLUDE_CHECK_GROUPS` | `NULL` | Skip entire check groups |
 | `goodpractice.exclude_path` | `GP_EXCLUDE_PATH` | `NULL` | Skip specific files from checks |
+| `goodpractice.semver_ref` | `GP_SEMVER_REF` | `NULL` (latest git tag) | Git reference `semver_bump` compares against |
 | `goodpractice.cyclocomp_limit` | — | `15` | Max cyclomatic complexity |
 | `goodpractice.function_length_limit` | — | `50` | Max function body lines |
 

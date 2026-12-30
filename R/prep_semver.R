@@ -2,11 +2,12 @@
 
 PREPS$semver <- function(state, path = state$path, quiet) {
   exclude_path <- state$exclude_path %||% character()
+  ref <- state$semver_ref
   run_prep_step(
     state,
     "semver",
     function(path) {
-      semver_snapshots(normalizePath(path), exclude_path)
+      semver_snapshots(normalizePath(path), exclude_path, ref)
     },
     path = path,
     silent = quiet
@@ -35,22 +36,32 @@ has_git <- function() {
 }
 
 #' @noRd
-latest_git_tag <- function(path) {
+semver_baseline_ref <- function(path, ref = NULL) {
   if (!has_git()) {
     return(NULL)
   }
-  tag <- git_lines(path, c("describe", "--tags", "--abbrev=0"))
-  if (length(tag) == 1L && startsWith(tag, "-")) NULL else tag
+  ref <- ref %||% git_lines(path, c("describe", "--tags", "--abbrev=0"))
+  if (length(ref) != 1L || startsWith(ref, "-")) {
+    return(NULL)
+  }
+  commit <- paste0(ref, "^{commit}")
+  if (is.null(git_lines(path, c("rev-parse", "--verify", "--quiet", commit)))) {
+    cli::cli_warn(
+      "Can't find git reference {.val {ref}}; skipping the semver check."
+    )
+    return(NULL)
+  }
+  ref
 }
 
 #' @noRd
-checkout_tag_sources <- function(path, tag, dest) {
-  r_files <- git_lines(path, c("ls-tree", "--name-only", tag, "--", "R/"))
+checkout_ref_sources <- function(path, ref, dest) {
+  r_files <- git_lines(path, c("ls-tree", "--name-only", ref, "--", "R/"))
   r_files <- grep(default_r_file_pattern(), r_files, value = TRUE)
   files <- c("DESCRIPTION", "NAMESPACE", r_files)
   dir.create(file.path(dest, "R"), recursive = TRUE, showWarnings = FALSE)
   for (file in files) {
-    content <- git_lines(path, c("show", paste0(tag, ":./", file)))
+    content <- git_lines(path, c("show", paste0(ref, ":./", file)))
     if (is.null(content)) {
       return(FALSE)
     }
@@ -60,15 +71,15 @@ checkout_tag_sources <- function(path, tag, dest) {
 }
 
 #' @noRd
-semver_snapshots <- function(path, exclude_path = character()) {
-  tag <- latest_git_tag(path)
-  if (is.null(tag)) {
+semver_snapshots <- function(path, exclude_path = character(), ref = NULL) {
+  ref <- semver_baseline_ref(path, ref)
+  if (is.null(ref)) {
     return(NA)
   }
 
   baseline_dir <- file.path(tempfile("semver"), basename(path))
   on.exit(unlink(dirname(baseline_dir), recursive = TRUE), add = TRUE)
-  if (!checkout_tag_sources(path, tag, baseline_dir)) {
+  if (!checkout_ref_sources(path, ref, baseline_dir)) {
     return(NA)
   }
 
@@ -78,7 +89,7 @@ semver_snapshots <- function(path, exclude_path = character()) {
     return(NA)
   }
 
-  list(tag = tag, baseline = baseline, current = current)
+  list(ref = ref, baseline = baseline, current = current)
 }
 
 #' @noRd

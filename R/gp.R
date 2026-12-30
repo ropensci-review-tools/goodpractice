@@ -53,6 +53,21 @@
 #' Excluded files are skipped by lintr, treesitter, expression, and
 #' roxygen2 checks.
 #'
+#' @section Semantic versioning baseline:
+#' The \code{semver_bump} check compares the exported API with the latest
+#' git tag. To compare against another git reference instead, such as a
+#' branch or commit, set the \code{goodpractice.semver_ref} option or the
+#' \code{GP_SEMVER_REF} environment variable. The option takes precedence.
+#'
+#' \preformatted{
+#' # Check uncommitted work against the last commit:
+#' options(goodpractice.semver_ref = "HEAD")
+#'
+#' # Check a pull request against the point where it left main:
+#' Sys.setenv(GP_SEMVER_REF = system("git merge-base HEAD origin/main",
+#'                                   intern = TRUE))
+#' }
+#'
 #' @section Parallel preparation:
 #' Preparation steps run sequentially by default. To run them in
 #' parallel, install \pkg{future.apply} and set a
@@ -137,6 +152,7 @@ init_state <- function(path, pkgname, extra_preps, extra_checks) {
     extra_preps = extra_preps,
     extra_checks = extra_checks,
     exclude_path = excluded_paths(),
+    semver_ref = semver_ref(),
     .cache = new.env(parent = emptyenv())
   )
 }
@@ -169,7 +185,7 @@ run_preps <- function(state, preps, mypreps, quiet) {
     conflict_fields <- intersect(names(res), names(state))
     init_fields <- c(
       "path", "package", "extra_preps",
-      "extra_checks", "exclude_path", ".cache"
+      "extra_checks", "exclude_path", "semver_ref", ".cache"
     )
     conflict_fields <- setdiff(conflict_fields, init_fields)
     if (length(conflict_fields) > 0) {
@@ -200,6 +216,13 @@ excluded_paths <- function() {
   env <- Sys.getenv("GP_EXCLUDE_PATH", "")
   parts <- strsplit(env, ",\\s*")[[1]]
   parts[nzchar(parts)]
+}
+
+semver_ref <- function() {
+  opt <- getOption("goodpractice.semver_ref")
+  if (!is.null(opt)) return(opt)
+  env <- Sys.getenv("GP_SEMVER_REF", "")
+  if (nzchar(env)) env else NULL
 }
 
 excluded_check_groups <- function() {

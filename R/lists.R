@@ -145,6 +145,10 @@ describe_check_groups <- function() {
       "Checks for best practices in Roxygen2 tag usage, flags any ",
       "unknown tags, and ensures 'inheritParams' is used correctly."
     ),
+    semver = paste0(
+      "Compare the exported API with the latest git tag and check that the ",
+      "version bump in DESCRIPTION follows semantic versioning."
+    ),
     code_structure = paste0(
       "Common issues like duplicated or unused function bodies, ",
       "that 'print()' returns insivibly, that 'on.exit()' uses ",

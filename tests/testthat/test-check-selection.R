@@ -1,7 +1,7 @@
 test_that("all_check_groups returns registered group names", {
   groups <- all_check_groups()
   expect_true(is.character(groups))
-  expect_length(groups, 15L)
+  expect_length(groups, 16L)
   current_groups <- c(
         "covr",
         "cyclocomp",
@@ -12,6 +12,7 @@ test_that("all_check_groups returns registered group names", {
         "rd",
         "revdep",
         "roxygen2",
+        "semver",
         "code_structure",
         "package_structure",
         "spelling",

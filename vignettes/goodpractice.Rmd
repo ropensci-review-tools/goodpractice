@@ -210,6 +210,30 @@ GP_EXCLUDE_PATH=R/RcppExports.R,R/generated.R Rscript -e 'goodpractice::gp(".")'
 
 Excluded files are skipped by lintr, treesitter, expression, and roxygen2 checks.
 
+## Semantic versioning baseline
+
+The `semver_bump` check compares the exported functions and their arguments with an earlier state of the package, and tells you whether the next release needs a patch, minor or major version bump.
+By default the earlier state is the latest git tag.
+If the package is not in a git repository, git is not installed, or there are no tags, the check is skipped.
+
+Set the `goodpractice.semver_ref` option to compare against any other git reference, such as a branch, a commit or `HEAD`:
+
+```{r options-semver-dummy, eval = FALSE}
+# check what your uncommitted changes do to the API
+options(goodpractice.semver_ref = "HEAD")
+gp(".", checks = "semver_bump")
+```
+
+In a pull request, compare against the point where the branch left `main`, not the tip of `main`.
+Otherwise changes merged into `main` after the branch was created look as if the pull request removed them.
+The `GP_SEMVER_REF` environment variable is handy for this in CI:
+
+```bash
+GP_SEMVER_REF=$(git merge-base HEAD origin/main) Rscript -e 'goodpractice::gp(".")'
+```
+
+If git can't find the reference, `gp()` warns and skips the check.
+
 ## Parallel preparation
 
 Preparation steps run sequentially by default.

@@ -78,6 +78,23 @@ Excluded files are skipped by lintr, treesitter, expression, and
 roxygen2 checks.
 }
 
+\section{Semantic versioning baseline}{
+
+The \code{semver_bump} check compares the exported API with the latest
+git tag. To compare against another git reference instead, such as a
+branch or commit, set the \code{goodpractice.semver_ref} option or the
+\code{GP_SEMVER_REF} environment variable. The option takes precedence.
+
+\preformatted{
+# Check uncommitted work against the last commit:
+options(goodpractice.semver_ref = "HEAD")
+
+# Check a pull request against the point where it left main:
+Sys.setenv(GP_SEMVER_REF = system("git merge-base HEAD origin/main",
+                                  intern = TRUE))
+}
+}
+
 \section{Parallel preparation}{
 
 Preparation steps run sequentially by default. To run them in

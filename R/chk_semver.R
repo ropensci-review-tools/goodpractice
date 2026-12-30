@@ -142,9 +142,9 @@ CHECKS$semver_bump <- make_check(
     paste0(
       "make the next release at least a {.strong ",
       res$required,
-      "} version bump over {.val ",
-      escape_braces(res$tag),
-      "} (",
+      "} version bump over ",
+      escape_braces(cli::format_inline("{.val {res$tag}}")),
+      " (",
       res$baseline_version,
       "), because the exported API changed: ",
       escape_braces(paste(changes, collapse = "; ")),

@@ -303,6 +303,19 @@ describe("semver_bump check", {
     expect_match(advice, "export removed: {stop('g')}", fixed = TRUE)
   })
 
+  it("prints tags with unbalanced braces literally", {
+    for (tag in c("v1{", "v1}")) {
+      state <- semver_state(api("1.0.0", c("f", "g")), api("1.1.0", "f"), tag)
+      state$checks$semver_bump <- CHECKS$semver_bump$check(state)
+      advice <- cli::format_inline(CHECKS$semver_bump$gp(state))
+      expect_match(
+        cli::ansi_strip(advice),
+        paste0('"', tag, '" (1.0.0)'),
+        fixed = TRUE
+      )
+    }
+  })
+
   it("reports info instead of failing for dev versions", {
     state <- semver_state(breaking_baseline, api("1.0.0.9000", "f"))
     result <- CHECKS$semver_bump$check(state)

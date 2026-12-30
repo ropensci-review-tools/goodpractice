@@ -909,6 +909,9 @@
       $roxygen2_duplicate_params
       [1] "Avoid duplicated @param documentation across functions"
       
+      $semver_bump
+      [1] "Version bump matches API changes since the last git tag"
+      
       $spelling
       [1] "No misspelled words in documentation"
       

@@ -1,4 +1,3 @@
-
 PREPS <- list()
 CHECKS <- list()
 
@@ -50,7 +49,7 @@ tidyverse_checks <- function() {
 #' @return List of character descriptions for each \code{check_name}
 #' @family check_groups
 #' @export
-#' @examples 
+#' @examples
 #' describe_check("rcmdcheck_non_portable_makevars")
 #' check_name <- c("no_description_depends",
 #'                 "lintr_assignment_linter",
@@ -145,6 +144,10 @@ describe_check_groups <- function() {
       "Checks for best practices in Roxygen2 tag usage, flags any ",
       "unknown tags, and ensures 'inheritParams' is used correctly."
     ),
+    semver = paste0(
+      "Compare the exported API with the latest git tag and check that the ",
+      "version bump in DESCRIPTION follows semantic versioning."
+    ),
     code_structure = paste0(
       "Common issues like duplicated or unused function bodies, ",
       "that 'print()' returns insivibly, that 'on.exit()' uses ",
@@ -168,7 +171,9 @@ describe_check_groups <- function() {
     vignette = "Check that vignette code does not use either 'rm()' or 'setwd()'."
   )
   if (!identical(names(d), all_check_groups())) {
-    cli::cli_abort("Group names in 'describe_check_groups' differ from 'all_check_groups'.")
+    cli::cli_abort(
+      "Group names in 'describe_check_groups' differ from 'all_check_groups'."
+    )
   }
   d
 }
@@ -199,7 +204,9 @@ describe_check_groups <- function() {
 
 checks_by_group <- function(...) {
   group <- c(...)
-  if (length(group) == 0) return(character(0))
+  if (length(group) == 0) {
+    return(character(0))
+  }
   unknown <- setdiff(group, names(PREPS))
   if (length(unknown) > 0) {
     cli::cli_warn(c(

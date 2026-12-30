@@ -34,9 +34,19 @@ write_semver_pkg <- function(path, version, code, exports) {
 }
 
 git_in <- function(path, ...) {
+  isolated_config <- c(
+    "-c",
+    "user.name=gp",
+    "-c",
+    "user.email=gp@example.com",
+    "-c",
+    "commit.gpgsign=false",
+    "-c",
+    "tag.gpgsign=false"
+  )
   status <- system2(
     "git",
-    shQuote(c("-C", path, ...)),
+    shQuote(c("-C", path, isolated_config, ...)),
     stdout = FALSE,
     stderr = FALSE
   )
@@ -53,10 +63,6 @@ local_tagged_pkg <- function(env = parent.frame()) {
   git_in(path, "add", ".")
   git_in(
     path,
-    "-c",
-    "user.name=gp",
-    "-c",
-    "user.email=gp@example.com",
     "commit",
     "-q",
     "-m",
@@ -106,7 +112,7 @@ describe("signature_changes()", {
     )
     expect_identical(
       change_texts(changes),
-      "f(): positional arguments reordered"
+      "f(): positional arguments changed"
     )
   })
 
@@ -116,9 +122,31 @@ describe("signature_changes()", {
       signature(c("x", "y")),
       signature(c("x", "z", "y"), c(FALSE, TRUE, FALSE))
     )
-    expect_true(
-      "f(): positional arguments reordered" %in% change_texts(changes)
+    expect_identical(
+      change_texts(changes),
+      c("f(): positional arguments changed", "f(): argument added: z")
     )
+  })
+
+  it("flags an argument inserted before dots as major", {
+    changes <- signature_changes(
+      "f",
+      signature(c("x", "...")),
+      signature(c("x", "na.rm", "..."), c(FALSE, TRUE, FALSE))
+    )
+    expect_identical(
+      change_texts(changes),
+      c("f(): positional arguments changed", "f(): argument added: na.rm")
+    )
+  })
+
+  it("flags an argument moved from after dots to before them as major", {
+    changes <- signature_changes(
+      "f",
+      signature(c("x", "...", "a"), c(FALSE, FALSE, TRUE)),
+      signature(c("x", "a", "..."), c(FALSE, TRUE, FALSE))
+    )
+    expect_identical(change_texts(changes), "f(): positional arguments changed")
   })
 
   it("allows reordering arguments after dots", {
@@ -180,6 +208,12 @@ describe("api_changes()", {
     expect_identical(changes[[1]]$file, "NAMESPACE")
     expect_identical(changes[[2]]$line, 7L)
     expect_identical(changes[[2]]$file, "R/f.R")
+  })
+
+  it("points added exports without a function definition at NAMESPACE", {
+    changes <- api_changes(api("1.0.0", "f"), api("1.0.0", c("f", "dataset")))
+    expect_identical(changes[[1]]$file, "NAMESPACE")
+    expect_identical(changes[[1]]$line, NA_integer_)
   })
 
   it("compares signatures of exports present in both versions", {
@@ -250,6 +284,25 @@ describe("semver_bump check", {
     expect_identical(lines, "export removed: g")
   })
 
+  it("reports added exports when only a minor bump is missing", {
+    current <- api("1.0.1", c("f", "h"), list(h = signature("x")))
+    result <- CHECKS$semver_bump$check(semver_state(api("1.0.0", "f"), current))
+    expect_false(result$status)
+    expect_identical(result$required, "minor")
+    lines <- vapply(result$positions, `[[`, "", "line")
+    expect_identical(lines, "export added: h")
+  })
+
+  it("does not evaluate code in the tag or change texts when printed", {
+    current <- api("1.1.0", "f")
+    baseline <- api("1.0.0", c("f", "{stop('g')}"))
+    state <- semver_state(baseline, current, tag = "v{stop('tag')}")
+    state$checks$semver_bump <- CHECKS$semver_bump$check(state)
+    advice <- cli::format_inline(CHECKS$semver_bump$gp(state))
+    expect_match(advice, "v{stop('tag')}", fixed = TRUE)
+    expect_match(advice, "export removed: {stop('g')}", fixed = TRUE)
+  })
+
   it("reports info instead of failing for dev versions", {
     state <- semver_state(breaking_baseline, api("1.0.0.9000", "f"))
     result <- CHECKS$semver_bump$check(state)
@@ -264,6 +317,7 @@ describe("semver_bump check", {
     advice <- CHECKS$semver_bump$gp(state)
     expect_match(advice, "major", fixed = TRUE)
     expect_match(advice, "v1.0.0", fixed = TRUE)
+    expect_match(advice, "export removed: g", fixed = TRUE)
   })
 })
 
@@ -272,6 +326,7 @@ describe("semver prep", {
     skip_if_not(has_git(), "git not available")
     path <- file.path(withr::local_tempdir(), "pkg")
     write_semver_pkg(path, "1.0.0", "f <- function(x) x", "f")
+    withr::local_envvar(GIT_CEILING_DIRECTORIES = dirname(path))
     expect_null(latest_git_tag(path))
     expect_identical(semver_snapshots(path), NA)
   })
@@ -288,10 +343,6 @@ describe("semver prep", {
     git_in(path, "rm", "-q", "--cached", "NAMESPACE")
     git_in(
       path,
-      "-c",
-      "user.name=gp",
-      "-c",
-      "user.email=gp@example.com",
       "commit",
       "-q",
       "-m",
@@ -300,6 +351,27 @@ describe("semver prep", {
     git_in(path, "tag", "v1.0.1")
     expect_identical(latest_git_tag(path), "v1.0.1")
     expect_identical(semver_snapshots(path), NA)
+  })
+
+  it("ignores tags that git would read as an option", {
+    local_mocked_bindings(
+      has_git = function() TRUE,
+      git_lines = function(path, args) "--output=x"
+    )
+    expect_null(latest_git_tag("."))
+  })
+
+  it("does not pass the tag name through the shell unquoted", {
+    skip_on_os("windows")
+    path <- local_tagged_pkg()
+    withr::local_dir(dirname(path))
+    marker <- file.path(dirname(path), "injected")
+    git_in(path, "commit", "-q", "--allow-empty", "-m", "next")
+    git_in(path, "tag", "v2;touch${IFS}injected;#")
+    expect_identical(latest_git_tag(path), "v2;touch${IFS}injected;#")
+    snapshots <- semver_snapshots(path)
+    expect_false(file.exists(marker))
+    expect_identical(snapshots$baseline$signatures$f$params, c("x", "y"))
   })
 
   it("returns NA when the package was renamed since the tag", {
@@ -336,9 +408,9 @@ describe("semver prep", {
       "f"
     )
     writeLines("S3method(print, thing)", file.path(path, "NAMESPACE"))
-    api <- package_api(path)
-    expect_identical(api$exports, "print.thing")
-    expect_identical(api$signatures$print.thing$params, c("x", "..."))
+    snapshot <- package_api(path)
+    expect_identical(snapshot$exports, "print.thing")
+    expect_identical(snapshot$signatures$print.thing$params, c("x", "..."))
   })
 
   it("uses the last definition when a function is defined twice", {
@@ -353,9 +425,44 @@ describe("semver prep", {
   })
 
   it("includes functions matched by exportPattern", {
-    path <- local_tagged_pkg()
+    path <- file.path(withr::local_tempdir(), "pkg")
+    write_semver_pkg(path, "1.0.0", "f <- function(x) x", "f")
     writeLines('exportPattern("^[a-z]")', file.path(path, "NAMESPACE"))
     expect_identical(package_api(path)$exports, "f")
+  })
+
+  it("reads sources in the encoding declared in DESCRIPTION", {
+    path <- file.path(withr::local_tempdir(), "pkg")
+    write_semver_pkg(path, "1.0.0", "", c("f", "g"))
+    cat(
+      "Encoding: latin1\n",
+      file = file.path(path, "DESCRIPTION"),
+      append = TRUE
+    )
+    con <- file(file.path(path, "R", "f.R"), "wb")
+    writeBin(
+      charToRaw("f <- function(x) 'caf\xe9'\ng <- function(y) y\n"),
+      con
+    )
+    close(con)
+    expect_named(package_api(path)$signatures, c("f", "g"))
+  })
+
+  it("leaves excluded files out of the API", {
+    path <- file.path(withr::local_tempdir(), "pkg")
+    write_semver_pkg(path, "1.0.0", "f <- function(x) x", "f")
+    expect_named(package_api(path)$signatures, "f")
+    expect_length(package_api(path, exclude_path = "R/f.R")$signatures, 0L)
+  })
+
+  it("only copies R source files from the tag", {
+    path <- local_tagged_pkg()
+    writeLines("not R code (", file.path(path, "R", "notes.txt"))
+    git_in(path, "add", ".")
+    git_in(path, "commit", "-q", "-m", "notes")
+    git_in(path, "tag", "v1.0.1")
+    expect_identical(latest_git_tag(path), "v1.0.1")
+    expect_named(semver_snapshots(path)$baseline$signatures, "f")
   })
 
   it("flags a breaking change with too small a bump through gp()", {

@@ -40,13 +40,15 @@ signature_changes <- function(name, old, new) {
 
   dots_at <- match("...", old$params, nomatch = length(old$params) + 1L)
   positional <- old$params[seq_len(dots_at - 1L)]
-  if (
-    length(removed) == 0L &&
-      !identical(new$params[seq_along(positional)], positional)
-  ) {
+  new_positional <- if ("..." %in% old$params) {
+    new$params[seq_len(match("...", new$params, nomatch = 1L) - 1L)]
+  } else {
+    new$params[seq_along(positional)]
+  }
+  if (length(removed) == 0L && !identical(new_positional, positional)) {
     changes <- c(
       changes,
-      list(change("major", "positional arguments reordered"))
+      list(change("major", "positional arguments changed"))
     )
   }
 
@@ -135,16 +137,19 @@ CHECKS$semver_bump <- make_check(
 
   gp = function(state) {
     res <- state$checks$semver_bump
+    escape_braces <- function(x) gsub("([{}])", "\\1\\1", x)
+    changes <- vapply(res$positions, `[[`, "", "line")
     paste0(
       "make the next release at least a {.strong ",
       res$required,
       "} version bump over {.val ",
-      res$tag,
+      escape_braces(res$tag),
       "} (",
       res$baseline_version,
-      "), because the exported API changed. Semantic versioning
-      ({.url https://semver.org}) tells users which updates can break
-      their code. Version is currently ",
+      "), because the exported API changed: ",
+      escape_braces(paste(changes, collapse = "; ")),
+      ". Semantic versioning ({.url https://semver.org}) tells users
+      which updates can break their code. Version is currently ",
       res$current_version,
       "."
     )

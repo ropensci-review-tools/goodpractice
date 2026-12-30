@@ -16,7 +16,12 @@ PREPS$semver <- function(state, path = state$path, quiet) {
 #' @noRd
 git_lines <- function(path, args) {
   out <- suppressWarnings(
-    system2("git", c("-C", shQuote(path), args), stdout = TRUE, stderr = FALSE)
+    system2(
+      "git",
+      shQuote(c("-C", path, "-c", "core.quotePath=false", args)),
+      stdout = TRUE,
+      stderr = FALSE
+    )
   )
   if (!is.null(attr(out, "status"))) {
     return(NULL)
@@ -34,7 +39,8 @@ latest_git_tag <- function(path) {
   if (!has_git()) {
     return(NULL)
   }
-  git_lines(path, c("describe", "--tags", "--abbrev=0"))
+  tag <- git_lines(path, c("describe", "--tags", "--abbrev=0"))
+  if (length(tag) == 1L && startsWith(tag, "-")) NULL else tag
 }
 
 #' @noRd
@@ -44,7 +50,7 @@ checkout_tag_sources <- function(path, tag, dest) {
   files <- c("DESCRIPTION", "NAMESPACE", r_files)
   dir.create(file.path(dest, "R"), recursive = TRUE, showWarnings = FALSE)
   for (file in files) {
-    content <- git_lines(path, c("show", shQuote(paste0(tag, ":./", file))))
+    content <- git_lines(path, c("show", paste0(tag, ":./", file)))
     if (is.null(content)) {
       return(FALSE)
     }
@@ -80,7 +86,8 @@ package_api <- function(path, exclude_path = character()) {
   desc <- desc::description$new(file.path(path, "DESCRIPTION"))
   ns <- parseNamespaceFile(basename(path), dirname(path))
 
-  functions <- ts_parse(path, exclude_path)$functions
+  encoding <- desc$get_field("Encoding", default = "UTF-8")
+  functions <- ts_parse(path, exclude_path, encoding = encoding)$functions
   fn_names <- vapply(functions, `[[`, "", "name")
 
   exports <- c(ns$exports, ns_s3_method_names(ns))

@@ -34,11 +34,19 @@ write_semver_pkg <- function(path, version, code, exports) {
 }
 
 git_in <- function(path, ...) {
-  system2("git", c("-C", shQuote(path), ...), stdout = FALSE, stderr = FALSE)
+  status <- system2(
+    "git",
+    shQuote(c("-C", path, ...)),
+    stdout = FALSE,
+    stderr = FALSE
+  )
+  if (status != 0L) {
+    stop("git ", paste(c(...), collapse = " "), " failed", call. = FALSE)
+  }
 }
 
 local_tagged_pkg <- function(env = parent.frame()) {
-  skip_if(!nzchar(Sys.which("git")), "git not available")
+  skip_if_not(has_git(), "git not available")
   path <- file.path(withr::local_tempdir(.local_envir = env), "pkg")
   write_semver_pkg(path, "1.0.0", "f <- function(x, y = 1) x", "f")
   git_in(path, "init", "-q")
@@ -171,6 +179,7 @@ describe("api_changes()", {
     )
     expect_identical(changes[[1]]$file, "NAMESPACE")
     expect_identical(changes[[2]]$line, 7L)
+    expect_identical(changes[[2]]$file, "R/f.R")
   })
 
   it("compares signatures of exports present in both versions", {
@@ -246,6 +255,7 @@ describe("semver_bump check", {
     result <- CHECKS$semver_bump$check(state)
     expect_true(result$status)
     expect_identical(result$type, "info")
+    expect_identical(result$required, "major")
   })
 
   it("names the required bump and baseline in its advice", {
@@ -259,9 +269,47 @@ describe("semver_bump check", {
 
 describe("semver prep", {
   it("returns NA outside a git repository", {
-    skip_if(!nzchar(Sys.which("git")), "git not available")
+    skip_if_not(has_git(), "git not available")
     path <- file.path(withr::local_tempdir(), "pkg")
     write_semver_pkg(path, "1.0.0", "f <- function(x) x", "f")
+    expect_null(latest_git_tag(path))
+    expect_identical(semver_snapshots(path), NA)
+  })
+
+  it("returns NA when git is not installed", {
+    path <- local_tagged_pkg()
+    expect_type(semver_snapshots(path), "list")
+    local_mocked_bindings(has_git = function() FALSE)
+    expect_identical(semver_snapshots(path), NA)
+  })
+
+  it("returns NA when the tag predates the package files", {
+    path <- local_tagged_pkg()
+    git_in(path, "rm", "-q", "--cached", "NAMESPACE")
+    git_in(
+      path,
+      "-c",
+      "user.name=gp",
+      "-c",
+      "user.email=gp@example.com",
+      "commit",
+      "-q",
+      "-m",
+      "drop namespace"
+    )
+    git_in(path, "tag", "v1.0.1")
+    expect_identical(latest_git_tag(path), "v1.0.1")
+    expect_identical(semver_snapshots(path), NA)
+  })
+
+  it("returns NA when the package was renamed since the tag", {
+    path <- local_tagged_pkg()
+    expect_type(semver_snapshots(path), "list")
+    desc_path <- file.path(path, "DESCRIPTION")
+    writeLines(
+      sub("^Package: pkg$", "Package: renamed", readLines(desc_path)),
+      desc_path
+    )
     expect_identical(semver_snapshots(path), NA)
   })
 
@@ -277,6 +325,31 @@ describe("semver prep", {
     )
     expect_identical(snapshots$current$signatures$f$params, "x")
     expect_identical(format(snapshots$current$version), "1.1.0")
+  })
+
+  it("treats registered S3 methods as exports", {
+    path <- file.path(withr::local_tempdir(), "pkg")
+    write_semver_pkg(
+      path,
+      "1.0.0",
+      "print.thing <- function(x, ...) x",
+      "f"
+    )
+    writeLines("S3method(print, thing)", file.path(path, "NAMESPACE"))
+    api <- package_api(path)
+    expect_identical(api$exports, "print.thing")
+    expect_identical(api$signatures$print.thing$params, c("x", "..."))
+  })
+
+  it("uses the last definition when a function is defined twice", {
+    path <- file.path(withr::local_tempdir(), "pkg")
+    write_semver_pkg(
+      path,
+      "1.0.0",
+      c("f <- function(x) x", "f <- function(x, y) x"),
+      "f"
+    )
+    expect_identical(package_api(path)$signatures$f$params, c("x", "y"))
   })
 
   it("includes functions matched by exportPattern", {

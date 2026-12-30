@@ -25,12 +25,16 @@ git_lines <- function(path, args) {
 }
 
 #' @noRd
+has_git <- function() {
+  nzchar(Sys.which("git"))
+}
+
+#' @noRd
 latest_git_tag <- function(path) {
-  if (!nzchar(Sys.which("git"))) {
+  if (!has_git()) {
     return(NULL)
   }
-  tag <- git_lines(path, c("describe", "--tags", "--abbrev=0"))
-  if (length(tag) != 1L) NULL else tag
+  git_lines(path, c("describe", "--tags", "--abbrev=0"))
 }
 
 #' @noRd
@@ -85,8 +89,8 @@ package_api <- function(path, exclude_path = character()) {
   }
   exports <- unique(exports)
 
-  exported_fns <- functions[fn_names %in% exports]
-  exported_fns <- exported_fns[!duplicated(fn_names[fn_names %in% exports])]
+  is_last_definition <- !duplicated(fn_names, fromLast = TRUE)
+  exported_fns <- functions[fn_names %in% exports & is_last_definition]
   signatures <- lapply(exported_fns, function(fn) {
     params <- function_parameters(fn$fn_node)
     list(
